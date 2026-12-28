@@ -53,6 +53,7 @@ dependencies = [
     "triton>=3.1.0; sys_platform == 'linux'",
     "voluptuous==0.15.2",
     "wandb==0.18.0",
+    "websockets>=10.4",
     "xformers>=0.0.30",
 ]
 

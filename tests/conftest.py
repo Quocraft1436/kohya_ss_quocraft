@@ -129,6 +129,9 @@ def mock_executor(gui_module) -> MagicMock:
     """Patch `<gui_module>.executor` so train_model()'s is_running() guard passes."""
     executor = MagicMock()
     executor.is_running.return_value = False
+    # train_model refuses to start when blocks_new_training() is true. A bare
+    # MagicMock is truthy, which would abort every config test.
+    executor.blocks_new_training.return_value = False
     gui_module.executor = executor
     return executor
 

@@ -28,6 +28,7 @@ from kohya_gui.common_gui import (
     HEADLESS_RECOMMENDATION_MESSAGE,
     should_recommend_headless,
 )
+from kohya_gui.class_queue_routes import install_kohya_route_hook
 from kohya_gui.localization_ext import add_javascript
 from kohya_gui.offline_assets import (
     build_offline_theme,
@@ -61,10 +62,14 @@ def initialize_ui_interface(
     enable_info_tooltip = config.get("settings.enable_info_tooltip", True)
     info_tooltip_js = read_file_content("./assets/js/info_tooltip.js")
     icon_button_titles_js = read_file_content("./assets/js/icon_button_titles.js")
+    system_header_css = read_file_content("./assets/system_header.css")
+    system_header_js = read_file_content("./assets/js/system_header.js")
     head = (
         f'<script type="text/javascript">window.KOHYA_INFO_TOOLTIP_ENABLED = {str(enable_info_tooltip).lower()};</script>'
+        f"<style>{system_header_css}</style>"
         f'<script type="text/javascript">{info_tooltip_js}</script>'
         f'<script type="text/javascript">{icon_button_titles_js}</script>'
+        f'<script type="text/javascript">{system_header_js}</script>'
     )
     # Gradio 6 moved app-level shell params (css/head/theme) from Blocks() to
     # launch(); keep them bundled here so launch sites stay in sync.
@@ -153,6 +158,9 @@ def UI(**kwargs):
     if use_shell:
         log.info("Using shell=True when running external commands...")
 
+    # Gradio rebuilds its FastAPI app inside launch(); attach routes on each build.
+    install_kohya_route_hook()
+
     # Initialize the Gradio UI interface (shell css/head/theme come back for launch)
     ui_interface, shell_params = initialize_ui_interface(
         config,
@@ -194,7 +202,10 @@ def UI(**kwargs):
 
 # Function to initialize argument parser for command-line arguments
 def initialize_arg_parser():
+    from kohya_gui.anima_st_gui import add_arguments
+
     parser = argparse.ArgumentParser()
+    add_arguments(parser)
     parser.add_argument(
         "--config",
         type=str,
@@ -267,6 +278,11 @@ if __name__ == "__main__":
     # Initialize argument parser and parse arguments
     parser = initialize_arg_parser()
     args = parser.parse_args()
+
+    if args.mode == "AnimaSTGUI":
+        from kohya_gui.anima_st_gui import launch
+
+        launch(args, parser)
 
     # Set up logging based on the debug flag
     log = setup_logging(debug=args.debug)

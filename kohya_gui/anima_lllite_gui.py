@@ -470,7 +470,7 @@ def train_model(
         gr.Textbox(value=train_state_value),
     ]
 
-    if executor.is_running():
+    if executor.blocks_new_training():
         log.error("Training is already running. Can't start another training session.")
         return TRAIN_BUTTON_VISIBLE
 
@@ -1634,6 +1634,16 @@ def anima_lllite_tab(
             inputs={dummy_headless, dummy_db_false, *settings_list},
             outputs=[executor.button_run, executor.button_stop_training, run_state],
             show_progress=False,
+        )
+
+        executor.bind_queue(
+            train_fn=train_model_entry,
+            field_map={
+                "headless": dummy_headless,
+                "print_only": dummy_db_false,
+                **{name: comp for name, comp in FIELD_REGISTRY},
+            },
+            tab_label="Anima LLLite",
         )
 
         executor.button_stop_training.click(
