@@ -1055,6 +1055,9 @@ def set_pretrained_model_name_or_path_input(
         hunyuan_image = gr.Checkbox(value=False, visible=False)
         anima = gr.Checkbox(value=False, visible=False)
         lumina = gr.Checkbox(value=False, visible=False)
+        moss = gr.Checkbox(value=False, visible=False)
+        krea2 = gr.Checkbox(value=False, visible=False)
+        zimage = gr.Checkbox(value=False, visible=False)
         return (
             gr.Dropdown(),
             v2,
@@ -1065,6 +1068,9 @@ def set_pretrained_model_name_or_path_input(
             hunyuan_image,
             anima,
             lumina,
+            moss,
+            krea2,
+            zimage,
         )
 
     # Check if the given pretrained_model_name_or_path is in the list of V2 base models
@@ -1078,6 +1084,9 @@ def set_pretrained_model_name_or_path_input(
         hunyuan_image = gr.Checkbox(value=False, visible=False)
         anima = gr.Checkbox(value=False, visible=False)
         lumina = gr.Checkbox(value=False, visible=False)
+        moss = gr.Checkbox(value=False, visible=False)
+        krea2 = gr.Checkbox(value=False, visible=False)
+        zimage = gr.Checkbox(value=False, visible=False)
         return (
             gr.Dropdown(),
             v2,
@@ -1088,6 +1097,9 @@ def set_pretrained_model_name_or_path_input(
             hunyuan_image,
             anima,
             lumina,
+            moss,
+            krea2,
+            zimage,
         )
 
     # Check if the given pretrained_model_name_or_path is in the list of V parameterization models
@@ -1103,6 +1115,9 @@ def set_pretrained_model_name_or_path_input(
         hunyuan_image = gr.Checkbox(value=False, visible=False)
         anima = gr.Checkbox(value=False, visible=False)
         lumina = gr.Checkbox(value=False, visible=False)
+        moss = gr.Checkbox(value=False, visible=False)
+        krea2 = gr.Checkbox(value=False, visible=False)
+        zimage = gr.Checkbox(value=False, visible=False)
         return (
             gr.Dropdown(),
             v2,
@@ -1113,6 +1128,9 @@ def set_pretrained_model_name_or_path_input(
             hunyuan_image,
             anima,
             lumina,
+            moss,
+            krea2,
+            zimage,
         )
 
     # Check if the given pretrained_model_name_or_path is in the list of V1 models
@@ -1126,6 +1144,9 @@ def set_pretrained_model_name_or_path_input(
         hunyuan_image = gr.Checkbox(value=False, visible=False)
         anima = gr.Checkbox(value=False, visible=False)
         lumina = gr.Checkbox(value=False, visible=False)
+        moss = gr.Checkbox(value=False, visible=False)
+        krea2 = gr.Checkbox(value=False, visible=False)
+        zimage = gr.Checkbox(value=False, visible=False)
         return (
             gr.Dropdown(),
             v2,
@@ -1136,6 +1157,9 @@ def set_pretrained_model_name_or_path_input(
             hunyuan_image,
             anima,
             lumina,
+            moss,
+            krea2,
+            zimage,
         )
 
     # Check if the model_list is set to 'custom'
@@ -1147,6 +1171,9 @@ def set_pretrained_model_name_or_path_input(
     hunyuan_image = gr.Checkbox(visible=True)
     anima = gr.Checkbox(visible=True)
     lumina = gr.Checkbox(visible=True)
+    moss = gr.Checkbox(visible=True)
+    krea2 = gr.Checkbox(visible=True)
+    zimage = gr.Checkbox(visible=True)
 
     # Auto-detect model type if safetensors file path is given
     if pretrained_model_name_or_path.lower().endswith(".safetensors"):
@@ -1174,6 +1201,9 @@ def set_pretrained_model_name_or_path_input(
         hunyuan_image,
         anima,
         lumina,
+        moss,
+        krea2,
+        zimage,
     )
 
 

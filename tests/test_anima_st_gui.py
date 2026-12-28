@@ -61,6 +61,19 @@ def test_anima_launch(tmp_path, folder):
     }
 
 
+def test_missing_default_trainer_still_launches():
+    parser, args = parse("--mode", "AnimaSTGUI")
+    with patch("shutil.which", return_value="/bin/node"), patch("os.execve") as execute:
+        anima_st_gui.launch(args, parser)
+    assert execute.called
+
+
+def test_custom_anima_root_must_contain_scripts(tmp_path):
+    parser, args = parse("--mode", "AnimaSTGUI", "--anima-root", str(tmp_path))
+    with pytest.raises(SystemExit):
+        anima_st_gui.launch(args, parser)
+
+
 def test_anima_does_not_silently_ignore_gradio_auth():
     parser, args = parse("--mode", "AnimaSTGUI")
     args.username = "test"

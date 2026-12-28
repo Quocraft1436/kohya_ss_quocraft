@@ -7,11 +7,33 @@ const net = require('net');
 const http = require('http');
 const WebSocket = require('ws');
 const sdxl = require('./lib/sdxl');
+const sdScripts = require('./lib/sd_scripts');
+const scheduler = require('./lib/scheduler');
 
 // Kohya AnimaSTGUI port. The trainer owns its Python environment.
 const options = JSON.parse(process.env.ANIMA_OPTIONS || '{}');
 const DATA_DIR = process.env.ANIMA_DATA || path.join(__dirname, '.state');
 const ROOT_DIR = process.env.ANIMA_ROOT || path.resolve(__dirname, '../../Anima-Standalone-Trainer');
+const SD_SCRIPTS_DIR = path.resolve(__dirname, '../sd-scripts');
+const MUSUBI_DIR = process.env.MUSUBI_ROOT || path.resolve(__dirname, '../../musubi-tuner');
+
+function archRoot(arch) {
+    if (arch && arch.script_root === 'sd-scripts') return SD_SCRIPTS_DIR;
+    if (arch && arch.script_root === 'musubi') return MUSUBI_DIR;
+    return ROOT_DIR;
+}
+
+function archVenv(arch, globalConfig) {
+    if (arch && arch.script_root === 'sd-scripts') {
+        const fallback = path.resolve(__dirname, '../.venv');
+        return toNativePath(globalConfig.kohya_venv_path || fallback);
+    }
+    if (arch && arch.script_root === 'musubi') {
+        const fallback = path.join(MUSUBI_DIR, 'venv');
+        return toNativePath(globalConfig.musubi_venv_path || fallback);
+    }
+    return toNativePath(globalConfig.venv_path || path.join(ROOT_DIR, 'venv'));
+}
 fs.mkdirSync(DATA_DIR, {recursive: true});
 
 const app = express();
@@ -1305,12 +1327,14 @@ app.post('/api/jobs/:name/generate', async (req, res) => {
         }
 
         const globalConfig = getGlobalConfig();
-        const venvPath = toNativePath(globalConfig.venv_path || path.join(ROOT_DIR, 'venv'));
-        const venv = getVenvPaths(venvPath);
-
-        // Resolve architecture from job config
         const genArch = getArchForJob(mergedConfig);
-        const genScript = path.join(ROOT_DIR, genArch.scripts.generate);
+        if (!genArch.scripts.generate) {
+            return res.status(400).json({error: 'This architecture has no sample generator in AnimaSTGUI.'});
+        }
+        const genRoot = archRoot(genArch);
+        const venvPath = archVenv(genArch, globalConfig);
+        const venv = getVenvPaths(venvPath);
+        const genScript = path.join(genRoot, genArch.scripts.generate);
 
         // Extract args
         const mArgs = mergedConfig.model_arguments;
@@ -1423,7 +1447,7 @@ app.post('/api/jobs/:name/generate', async (req, res) => {
                 const script = buildShellScript(venv.activate, envVars, launchCmd);
 
                 console.log("Starting persistent generation server...");
-                const proc = spawnShell(script, ROOT_DIR);
+                const proc = spawnShell(script, genRoot);
 
                 persistentGenProcess = {
                     process: proc, port, jobName, architecture: genArch.id,
@@ -1512,10 +1536,10 @@ app.post('/api/jobs/:name/generate', async (req, res) => {
             const oneShotProc = isSdxl
                 ? spawn(venv.python, [genScript, ...sdxl.generationArgs(mergedConfig, promptsPath,
                     path.join(outputDir, 'sample'), req.body)], {
-                    cwd: ROOT_DIR, detached: !isWindows,
+                    cwd: genRoot, detached: !isWindows,
                     env: {...process.env, CUDA_VISIBLE_DEVICES: genGpuIdsNormalized, PYTHONUNBUFFERED: '1'}
                 })
-                : spawnShell(oneShotScript, ROOT_DIR);
+                : spawnShell(oneShotScript, genRoot);
 
             // Write logs to file
             const oneShotLogFileName = `gen_${new Date().toISOString().replace(/[:.]/g, '-')}.log`;
@@ -1565,17 +1589,248 @@ app.post('/api/jobs/:name/generate', async (req, res) => {
 
 // --- Training Control ---
 
+const jobQueue = [];
+let pumping = false;
+
+function schedulerSettings() {
+    const saved = getGlobalConfig().scheduler || {};
+    return {
+        parallel: true,
+        smart: !!saved.smart,
+        dual: saved.dual === 'anima' || saved.dual === 'sdxl' ? saved.dual : '',
+        headroom_mib: Number(saved.headroom_mib) || scheduler.HEADROOM_MIB,
+    };
+}
+
+function saveSchedulerSettings(partial) {
+    const existing = getGlobalConfig();
+    existing.scheduler = {
+        parallel: true,
+        smart: !!partial.smart,
+        dual: partial.dual === 'anima' || partial.dual === 'sdxl' ? partial.dual : '',
+        headroom_mib: Number(partial.headroom_mib) || scheduler.HEADROOM_MIB,
+    };
+    fs.writeFileSync(GLOBAL_CONFIG_PATH, TOML.stringify(existing), 'utf8');
+    return existing.scheduler;
+}
+
+function queryGpuMemory() {
+    try {
+        const out = execFileSync(
+            'nvidia-smi',
+            ['--query-gpu=index,memory.total,memory.free', '--format=csv,noheader,nounits'],
+            {encoding: 'utf8', timeout: 4000},
+        );
+        return out.trim().split('\n').filter(Boolean).map(line => {
+            const [index, total, free] = line.split(',').map(part => part.trim());
+            return {index: Number(index), total_mib: Number(total), free_mib: Number(free)};
+        }).filter(gpu => Number.isFinite(gpu.index));
+    } catch (err) {
+        console.warn('nvidia-smi memory query failed:', err.message);
+        return [];
+    }
+}
+
+function jobSnapshot(name) {
+    const jobPath = getJobPath(name);
+    const configPath = path.join(jobPath, 'config.toml');
+    if (!fs.existsSync(configPath)) throw new Error('Job not found');
+    const config = TOML.parse(fs.readFileSync(configPath, 'utf8'));
+    const datasetPath = path.join(jobPath, 'dataset.toml');
+    const dataset = fs.existsSync(datasetPath)
+        ? TOML.parse(fs.readFileSync(datasetPath, 'utf8'))
+        : {};
+    const arch = getArchForJob(config);
+    const shaped = scheduler.applyDual(arch.id, schedulerSettings().dual, {
+        training_arguments: config.training_arguments || {},
+        dataset_arguments: {},
+        network_arguments: config.network_arguments || {},
+    }, dataset);
+    const training = shaped.applied ? shaped.merged.training_arguments : (config.training_arguments || {});
+    const shapedDataset = shaped.applied ? shaped.dataset : dataset;
+    return {
+        name,
+        arch: arch.id,
+        gpuIds: config.gpu_ids ? config.gpu_ids.toString().trim() : '',
+        estimate: scheduler.estimateMib(arch.id, training, shapedDataset),
+        dual: shaped.applied ? schedulerSettings().dual : '',
+    };
+}
+
+function shapeForDual(mergedConfig, jobPath) {
+    const mode = schedulerSettings().dual;
+    if (!mode) return mergedConfig;
+    const arch = getArchForJob(mergedConfig);
+    const datasetPath = mergedConfig.dataset_arguments?.dataset_config || path.join(jobPath, 'dataset.toml');
+    const dataset = fs.existsSync(datasetPath) ? TOML.parse(fs.readFileSync(datasetPath, 'utf8')) : {};
+    const shaped = scheduler.applyDual(arch.id, mode, mergedConfig, dataset);
+    if (!shaped.applied) return mergedConfig;
+    const dualDatasetPath = path.join(jobPath, '_dual_dataset.toml');
+    fs.writeFileSync(dualDatasetPath, TOML.stringify(shaped.dataset), 'utf8');
+    shaped.merged.dataset_arguments.dataset_config = dualDatasetPath;
+    console.log(`[dual] ${shaped.note}`);
+    return shaped.merged;
+}
+
+function runningTraining() {
+    const list = [];
+    for (const [name, job] of runningJobs.entries()) {
+        if (job.type === 'training') list.push({name, gpuIds: job.gpuIds || '', type: 'training'});
+    }
+    return list;
+}
+
+function schedulerStatus() {
+    return {
+        ...schedulerSettings(),
+        queue: jobQueue.map(item => ({name: item.name, estimate_mib: item.estimate || 0, reason: item.reason || ''})),
+        running: runningTraining(),
+    };
+}
+
+async function pumpScheduler() {
+    if (pumping) return;
+    pumping = true;
+    try {
+        const settings = schedulerSettings();
+        if (!settings.smart || jobQueue.length === 0) return;
+        const jobs = [];
+        for (const item of [...jobQueue]) {
+            try {
+                jobs.push(jobSnapshot(item.name));
+            } catch (err) {
+                item.reason = err.message;
+            }
+        }
+        const picks = scheduler.selectLaunchable(jobs, {
+            settings,
+            gpus: queryGpuMemory(),
+            running: runningTraining(),
+        });
+        for (const pick of picks) {
+            const index = jobQueue.findIndex(item => item.name === pick.job.name);
+            if (index < 0) continue;
+            jobQueue.splice(index, 1);
+            const result = await launchTraining(pick.job.name, pick.decision.gpuIds);
+            if (result.status !== 200) {
+                jobQueue.unshift({name: pick.job.name, estimate: pick.job.estimate, reason: result.body.error || 'Launch failed'});
+                break;
+            }
+        }
+        const gpus = queryGpuMemory();
+        const running = runningTraining();
+        for (const item of jobQueue) {
+            try {
+                const job = jobSnapshot(item.name);
+                item.estimate = job.estimate;
+                const decision = scheduler.planStart({settings, gpus, running, job});
+                item.reason = decision.reason || '';
+            } catch (err) {
+                item.reason = err.message;
+            }
+        }
+    } finally {
+        pumping = false;
+    }
+}
+
+async function admitJob(jobName) {
+    const settings = schedulerSettings();
+    if (jobQueue.some(item => item.name === jobName)) {
+        return {handled: true, status: 200, body: {queued: true, message: 'Already queued', ...schedulerStatus()}};
+    }
+    let snap;
+    try {
+        snap = jobSnapshot(jobName);
+    } catch (err) {
+        return {handled: true, status: 400, body: {error: err.message}};
+    }
+    if (settings.smart) {
+        jobQueue.push({name: jobName, estimate: snap.estimate, reason: ''});
+        await pumpScheduler();
+        const still = jobQueue.find(item => item.name === jobName);
+        const running = runningJobs.has(jobName);
+        return {
+            handled: true,
+            status: 200,
+            body: {
+                success: running,
+                queued: !running,
+                estimate_mib: snap.estimate,
+                reason: still ? still.reason : '',
+                gpuIds: runningJobs.get(jobName)?.gpuIds || '',
+                ...schedulerStatus(),
+            },
+        };
+    }
+    const decision = scheduler.planStart({
+        settings,
+        gpus: queryGpuMemory(),
+        running: runningTraining(),
+        job: snap,
+    });
+    if (decision.action !== 'start') {
+        return {handled: true, status: 409, body: {error: decision.reason}};
+    }
+    return {handled: false, gpuIds: ''};
+}
+
+app.get('/api/scheduler', (req, res) => {
+    res.json(schedulerStatus());
+});
+
+app.put('/api/scheduler', async (req, res) => {
+    try {
+        const saved = saveSchedulerSettings(req.body || {});
+        await pumpScheduler();
+        res.json({...saved, ...schedulerStatus()});
+    } catch (err) {
+        res.status(500).json({error: err.message});
+    }
+});
+
+app.delete('/api/scheduler/queue/:name', (req, res) => {
+    try {
+        const jobName = sanitizeName(req.params.name);
+        const index = jobQueue.findIndex(item => item.name === jobName);
+        if (index < 0) return res.status(404).json({error: 'Job is not queued'});
+        jobQueue.splice(index, 1);
+        res.json(schedulerStatus());
+    } catch (err) {
+        res.status(400).json({error: err.message});
+    }
+});
+
+setInterval(() => { pumpScheduler(); }, 8000);
+
 app.post('/api/jobs/:name/train/start', async (req, res) => {
     try {
         const jobName = sanitizeName(req.params.name);
+        if (!fs.existsSync(path.join(getJobPath(jobName), 'config.toml'))) {
+            return res.status(404).json({error: 'Job not found'});
+        }
+        if (runningJobs.has(jobName)) {
+            return res.status(400).json({error: 'Job already running'});
+        }
+        const admission = await admitJob(jobName);
+        if (admission.handled) return res.status(admission.status).json(admission.body);
+        const result = await launchTraining(jobName, admission.gpuIds);
+        res.status(result.status).json(result.body);
+    } catch (err) {
+        res.status(500).json({error: err.message});
+    }
+});
+
+async function launchTraining(jobName, gpuIdsOverride) {
+    try {
         const jobPath = getJobPath(jobName);
         const configPath = path.join(jobPath, 'config.toml');
 
         if (!fs.existsSync(configPath)) {
-            return res.status(404).json({ error: 'Job not found' });
+            return {status: 404, body: {error: 'Job not found'}};
         }
         if (runningJobs.has(jobName)) {
-            return res.status(400).json({ error: 'Job already running' });
+            return {status: 400, body: {error: 'Job already running'}};
         }
 
         // Auto-kill persistent gen server to free VRAM
@@ -1585,7 +1840,7 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
         }
 
         // Build merged config and write to temp file
-        const mergedConfig = buildTrainingConfig(jobName, jobPath);
+        let mergedConfig = shapeForDual(buildTrainingConfig(jobName, jobPath), jobPath);
 
         // TP/SP: strip options that are incompatible with the TP training script.
         const launchMode = mergedConfig.training_arguments?.multigpu_mode
@@ -1631,7 +1886,7 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
             // Convert all paths in merged config (model paths, output dirs, etc.)
             const converted = convertPathsInObject(mergedConfig);
             // Also convert image_dir entries inside dataset.toml -> write a WSL version
-            const datasetPath = path.join(jobPath, 'dataset.toml');
+            const datasetPath = mergedConfig.dataset_arguments?.dataset_config || path.join(jobPath, 'dataset.toml');
             if (fs.existsSync(datasetPath)) {
                 const datasetRaw = TOML.parse(fs.readFileSync(datasetPath, 'utf8'));
                 const datasetConverted = convertPathsInObject(datasetRaw);
@@ -1644,8 +1899,12 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
             Object.assign(mergedConfig, converted);
         }
 
+        const jobArch = getArchForJob(mergedConfig);
+        const configToWrite = (jobArch.script_root === 'sd-scripts' || jobArch.script_root === 'musubi')
+            ? sdScripts.prepareExternalConfig(mergedConfig, jobArch)
+            : mergedConfig;
         const mergedConfigPath = path.join(jobPath, '_merged_config.toml');
-        fs.writeFileSync(mergedConfigPath, TOML.stringify(mergedConfig), 'utf8');
+        fs.writeFileSync(mergedConfigPath, TOML.stringify(configToWrite), 'utf8');
 
         // Ensure output dirs exist
         const outputDir = path.join(jobPath, 'output');
@@ -1655,10 +1914,9 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
 
         // Get venv path from global config
         const globalConfig = getGlobalConfig();
-        const venvPath = toNativePath(globalConfig.venv_path || path.join(ROOT_DIR, 'venv'));
+        const trainRoot = archRoot(jobArch);
+        const venvPath = archVenv(jobArch, globalConfig);
         const venv = getVenvPaths(venvPath);
-
-        const jobArch = getArchForJob(mergedConfig);
         const hasNetwork = !!(mergedConfig.network_arguments && mergedConfig.network_arguments.network_module);
 
         let currentGpuIds = '';
@@ -1668,10 +1926,11 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
         } catch (err) {
             console.warn("Failed to parse config for GPU options:", err);
         }
+        if (gpuIdsOverride) currentGpuIds = String(gpuIdsOverride).trim();
 
-        if (!currentGpuIds) return res.status(400).json({error: 'Select a GPU in Multi-GPUs.'});
+        if (!currentGpuIds) return {status: 400, body: {error: 'Select a GPU in Multi-GPUs.'}};
         const launch = buildLaunchConfig(currentGpuIds, mergedConfig, mergedConfigPath, jobArch);
-        if (launch.error) return res.status(400).json({ error: launch.error });
+        if (launch.error) return {status: 400, body: {error: launch.error}};
         const { gpuEnv, accelerateFlags, tpTrainCmd } = launch;
 
         const resolvedMode = mergedConfig.training_arguments?.multigpu_mode
@@ -1679,10 +1938,10 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
 
         if (mergedConfig.training_arguments?.use_muon) {
             if (hasNetwork) {
-                return res.status(400).json({ error: 'Muon optimizer is only supported for full finetuning, not for LoRA training.' });
+                return {status: 400, body: {error: 'Muon optimizer is only supported for full finetuning, not for LoRA training.'}};
             }
             if (resolvedMode === 'deepspeed') {
-                return res.status(400).json({ error: 'Muon is incompatible with DeepSpeed.' });
+                return {status: 400, body: {error: 'Muon is incompatible with DeepSpeed.'}};
             }
         }
 
@@ -1691,10 +1950,13 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
             trainCmd = tpTrainCmd;
         } else {
             let scriptName = hasNetwork ? jobArch.scripts.train_network : jobArch.scripts.train;
+            if (!scriptName) {
+                return {status: 400, body: {error: 'This architecture has no full-finetune script. Use LoRA.'}};
+            }
             if (scriptName === 'anima_train.py' && mergedConfig.training_arguments?.use_muon) {
                 scriptName = 'anima_train_muon.py';
             }
-            const targetScript = path.join(ROOT_DIR, scriptName);
+            const targetScript = path.join(trainRoot, scriptName);
             trainCmd = `python -m accelerate.commands.launch --num_cpu_threads_per_process 1 ${accelerateFlags} "${targetScript}" --config_file="${mergedConfigPath}"`;
         }
 
@@ -1705,6 +1967,9 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
             buildEnvVar('TOKENIZERS_PARALLELISM', 'false'),
             buildEnvVar('MALLOC_ARENA_MAX', '2'),
             gpuEnv,
+            (schedulerSettings().parallel || schedulerSettings().smart || schedulerSettings().dual)
+                ? buildEnvVar('PYTORCH_CUDA_ALLOC_CONF', 'expandable_segments:True')
+                : '',
             mergedConfig.training_arguments?.step_profile ? buildEnvVar('STEP_PROFILE', '1') : '',
             mergedConfig.training_arguments?.profile_microbatch ? buildEnvVar('PROFILE_MICROBATCH', '1') : '',
             (isWindows && isMultiGpu) ? buildEnvVar('USE_LIBUV', '0') : '',
@@ -1719,7 +1984,7 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
         console.log(trainScript);
         console.log("----------------------------------------------\n");
 
-        const proc = spawnShell(trainScript, ROOT_DIR);
+        const proc = spawnShell(trainScript, trainRoot);
 
         const logBuffer = [];
         const MAX_LOG_LINES = 5000;
@@ -1750,12 +2015,14 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
             logStream.end();
             runningJobs.delete(jobName);
             broadcastStatus(jobName, 'idle');
+            pumpScheduler();
         });
 
         proc.on('error', (err) => {
             appendLog(Buffer.from(`\nERROR: ${err.message}\n`));
             runningJobs.delete(jobName);
             broadcastStatus(jobName, 'idle');
+            pumpScheduler();
         });
 
         runningJobs.set(jobName, {
@@ -1768,11 +2035,11 @@ app.post('/api/jobs/:name/train/start', async (req, res) => {
         });
 
         broadcastStatus(jobName, 'running');
-        res.json({ success: true, pid: proc.pid });
+        return {status: 200, body: {success: true, pid: proc.pid, gpuIds: currentGpuIds}};
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        return {status: 500, body: {error: err.message}};
     }
-});
+}
 
 
 app.get('/api/jobs/:name/train/status', (req, res) => {

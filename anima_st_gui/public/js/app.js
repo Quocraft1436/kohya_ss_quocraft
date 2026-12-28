@@ -376,6 +376,18 @@ function showArchitecture(id) {
     $("cfg-timestep-method").value = settings.timestep_sample_method || settings.timestep_sampling || arch.timestep_methods[0];
     $("cfg-flow-shift").value = settings.discrete_flow_shift ?? (arch.gen_params.flow_shift || arch.gen_params.discrete_flow_shift).default;
   }
+  const full = $("cfg-training-type").querySelector('option[value="full_finetune"]');
+  if (full) {
+    full.disabled = !arch.scripts.train;
+    if (full.disabled && $("cfg-training-type").value === "full_finetune") {
+      $("cfg-training-type").value = "lora";
+    }
+  }
+  const genButton = $("btn-gen-sample");
+  if (genButton) {
+    genButton.disabled = !arch.scripts.generate;
+    genButton.title = arch.scripts.generate ? "" : "This architecture has no sample generator in AnimaSTGUI.";
+  }
   const tp = $("cfg-multigpu-mode").querySelector('option[value="tp_sp"]');
   if (tp) {
     tp.disabled = !arch.scripts.train_tp_sp;
@@ -393,7 +405,8 @@ function updateArchPreview() {
   const prefix = $("cfg-arch-prefix").value;
   $("arch-output").textContent = name.startsWith(prefix) ? name : prefix + name;
   const scripts = archRegistry.architectures[activeArch].scripts;
-  $("arch-script").textContent = $("cfg-training-type").value === "lora" ? scripts.train_network : scripts.train;
+  const useLora = $("cfg-training-type").value === "lora" || !scripts.train;
+  $("arch-script").textContent = useLora ? scripts.train_network : scripts.train;
 }
 
 function currentArchSettings() {
@@ -405,7 +418,9 @@ function currentArchSettings() {
     };
   }
   const method = $("cfg-timestep-method").value;
+  const arch = archRegistry.architectures[activeArch];
   return {
+    ...(arch.default_training || {}),
     ...archSettings[activeArch],
     ...(activeArch === "anima" ? {timestep_sample_method: method, weighting_scheme: "logit_normal"} : {timestep_sampling: method}),
     discrete_flow_shift: safeFloat($("cfg-flow-shift").value),
@@ -3365,6 +3380,60 @@ function updateGenGPULabel() {
     if (optionsDiv) optionsDiv.style.display = "none";
   }
 }
+function renderScheduler(status) {
+  const smart = $("sched-smart");
+  const dual = $("sched-dual");
+  const box = $("sched-queue");
+  if (!smart || !box || !status) return;
+  smart.checked = !!status.smart;
+  if (dual) dual.value = status.dual || "";
+  const queue = status.queue || [];
+  if (!queue.length) {
+    box.textContent = status.smart ? "Queue empty" : "";
+    return;
+  }
+  box.innerHTML = "";
+  for (const item of queue) {
+    const row = document.createElement("div");
+    row.className = "sched-item";
+    const name = document.createElement("span");
+    name.textContent = item.name;
+    const note = document.createElement("small");
+    note.textContent = `${item.estimate_mib || "?"} MiB`;
+    if (item.reason) note.textContent += ` · ${item.reason}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.title = "Remove from queue";
+    remove.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const next = await api(`/api/scheduler/queue/${encodeURIComponent(item.name)}`, {method: "DELETE"});
+      if (next.error) showToast(next.error, "danger");
+      else renderScheduler(next);
+    });
+    row.append(name, note, remove);
+    box.appendChild(row);
+  }
+}
+async function loadScheduler() {
+  const status = await api("/api/scheduler");
+  if (!status.error) renderScheduler(status);
+}
+async function saveSchedulerToggles() {
+  const status = await api("/api/scheduler", {
+    method: "PUT",
+    body: {
+      parallel: true,
+      smart: $("sched-smart").checked,
+      dual: $("sched-dual").value,
+    },
+  });
+  if (status.error) {
+    showToast(status.error, "danger");
+    return;
+  }
+  renderScheduler(status);
+}
 async function updateGPUActivity() {
   try {
     const res = await fetch("/api/gpu/activity");
@@ -3498,6 +3567,11 @@ $("btn-run").addEventListener("click", async () => {
   });
   if (result.error) {
     alert(result.error);
+    return;
+  }
+  if (result.queued) {
+    renderScheduler(result);
+    showToast(result.reason || `Queued, about ${result.estimate_mib} MiB`);
     return;
   }
   updateRunningState(true);
@@ -3826,8 +3900,12 @@ async function init() {
   // 2. Normal Init
   connectWS();
   await loadJobs();
+  await loadScheduler();
+  $("sched-smart").addEventListener("change", saveSchedulerToggles);
+  $("sched-dual").addEventListener("change", saveSchedulerToggles);
   // Start status polling
   setInterval(updateGPUActivity, 3000);
+  setInterval(loadScheduler, 8000);
   // Watch for config changes
   document.addEventListener("input", (e) => {
     if (e.target.id && e.target.id.startsWith("cfg-")) {

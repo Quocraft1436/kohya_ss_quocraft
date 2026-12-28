@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "anima_st_gui"
@@ -53,9 +54,18 @@ def launch(args, parser):
     if not 0 <= args.server_port <= 65535:
         parser.error("Invalid server port")
     root = args.anima_root.expanduser().resolve()
-    for name in ("anima_train_network.py", "anima_train.py", "anima_gen.py"):
-        if not (root / name).is_file():
-            parser.error(f"Missing {root / name}. Check --anima-root.")
+    required = ("anima_train_network.py", "anima_train.py", "anima_gen.py")
+    missing = [name for name in required if not (root / name).is_file()]
+    default_root = (ROOT.parent / "Anima-Standalone-Trainer").resolve()
+    if missing and root != default_root:
+        parser.error(f"Missing {root / missing[0]}. Check --anima-root.")
+    if missing:
+        print(
+            "Anima-Standalone-Trainer is not available. "
+            "Anima, Lumina and SDXL jobs in this UI still look there for their scripts. "
+            "MOSS-Image uses sd-scripts. Krea 2 and Z-Image use musubi-tuner.",
+            file=sys.stderr,
+        )
     node = shutil.which("node")
     if not node:
         parser.error("AnimaSTGUI requires Node.js 18+.")
@@ -78,8 +88,15 @@ def launch(args, parser):
                 "open": args.inbrowser and not args.headless,
             }
         ),
-        NODE_PATH=str(root / "training-ui" / "node_modules"),
     )
+    node_paths = []
+    if (UI / "node_modules").is_dir():
+        node_paths.append(str(UI / "node_modules"))
+    trainer_modules = root / "training-ui" / "node_modules"
+    if trainer_modules.is_dir():
+        node_paths.append(str(trainer_modules))
+    if node_paths:
+        env["NODE_PATH"] = os.pathsep.join(node_paths)
     os.execve(
         node, [node, str(UI / "server.js"), f"--port={args.server_port or 7860}"], env
     )

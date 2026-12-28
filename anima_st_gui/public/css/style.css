@@ -181,6 +181,49 @@ body {
     border-top: 1px solid var(--border);
 }
 
+.scheduler-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 10px;
+    font-size: 0.82rem;
+}
+
+.scheduler-panel label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.scheduler-panel select {
+    margin-left: auto;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 4px;
+}
+
+.scheduler-panel small,
+.sched-item small {
+    color: var(--text-muted);
+}
+
+.sched-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.sched-item button {
+    margin-left: auto;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
 .btn-block {
     width: 100%;
     justify-content: center;
@@ -1223,6 +1266,20 @@ body {
     flex-direction: column;
     width: 650px;
     max-height: 90vh;
+}
+
+#global-tabs-nav.tabs {
+    flex-wrap: wrap;
+    gap: 2px 0;
+    padding: 0;
+    background: transparent;
+}
+
+#global-tabs-nav .tab {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    font-size: 0.82rem;
+    white-space: nowrap;
 }
 
 #global-tabs-content {

@@ -50,6 +50,18 @@
                 <!-- Jobs rendered here -->
             </div>
             <div class="sidebar-footer">
+                <div class="scheduler-panel">
+                    <label><input type="checkbox" id="sched-smart"> Smart pack</label>
+                    <label>Dual profile
+                        <select id="sched-dual">
+                            <option value="">Off</option>
+                            <option value="anima">Anima dual</option>
+                            <option value="sdxl">SDXL dual</option>
+                        </select>
+                    </label>
+                    <small>A second train can start while one is running. Smart pack waits for free VRAM. Anima dual caps 1024 and swaps 14 blocks. SDXL dual caps 768 and trains the UNet only. Turn the profile on before both jobs start.</small>
+                    <div id="sched-queue"></div>
+                </div>
                 <button id="btn-global-settings" class="btn btn-ghost btn-block">⚙️ Global Settings</button>
             </div>
         </aside>

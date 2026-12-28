@@ -52,6 +52,8 @@ from .class_flux1 import flux1Training
 from .class_hunyuan_image import hunyuanImageTraining
 from .class_anima import animaTraining
 from .class_lumina import luminaTraining
+from .class_moss_image import mossImageTraining
+from .class_musubi_image import krea2Training, zImageTraining
 
 from .dreambooth_folder_creation_gui import (
     gradio_dreambooth_folder_creation_tab,
@@ -403,6 +405,32 @@ def save_configuration(
     lumina_use_flash_attn,
     lumina_use_sage_attn,
     lumina_checkbox,
+    # MOSS-Image parameters
+    moss_text_encoder,
+    moss_vae,
+    moss_timestep_sampling,
+    moss_discrete_flow_shift,
+    moss_logit_mean,
+    moss_logit_std,
+    moss_convrot_int8,
+    moss_convrot_int8_text_encoder,
+    moss_max_token_length,
+    moss_text_encoder_blocks_to_swap,
+    moss_cache_text_encoder_outputs,
+    moss_cache_text_encoder_outputs_to_disk,
+    moss_checkbox,
+    # Krea 2 parameters. The trainer is musubi-tuner, beside this repo.
+    krea2_vae,
+    krea2_text_encoder,
+    krea2_timestep_sampling,
+    krea2_discrete_flow_shift,
+    krea2_checkbox,
+    # Z-Image parameters
+    zimage_vae,
+    zimage_text_encoder,
+    zimage_timestep_sampling,
+    zimage_discrete_flow_shift,
+    zimage_checkbox,
 ):
     # Get list of function parameters and values
     parameters = list(locals().items())
@@ -750,6 +778,32 @@ def open_configuration(
     lumina_use_flash_attn,
     lumina_use_sage_attn,
     lumina_checkbox,
+    # MOSS-Image parameters
+    moss_text_encoder,
+    moss_vae,
+    moss_timestep_sampling,
+    moss_discrete_flow_shift,
+    moss_logit_mean,
+    moss_logit_std,
+    moss_convrot_int8,
+    moss_convrot_int8_text_encoder,
+    moss_max_token_length,
+    moss_text_encoder_blocks_to_swap,
+    moss_cache_text_encoder_outputs,
+    moss_cache_text_encoder_outputs_to_disk,
+    moss_checkbox,
+    # Krea 2 parameters. The trainer is musubi-tuner, beside this repo.
+    krea2_vae,
+    krea2_text_encoder,
+    krea2_timestep_sampling,
+    krea2_discrete_flow_shift,
+    krea2_checkbox,
+    # Z-Image parameters
+    zimage_vae,
+    zimage_text_encoder,
+    zimage_timestep_sampling,
+    zimage_discrete_flow_shift,
+    zimage_checkbox,
     ##
     training_preset,
 ):
@@ -973,6 +1027,7 @@ MODERN_NATIVE_LORA_REGULARIZER_TYPES = frozenset(
         "Anima",
         "Lumina",
         "HunyuanImage-2.1",
+        "MOSS-Image",
     }
 )
 
@@ -1433,6 +1488,32 @@ def train_model(
     lumina_use_flash_attn,
     lumina_use_sage_attn,
     lumina_checkbox,
+    # MOSS-Image parameters
+    moss_text_encoder,
+    moss_vae,
+    moss_timestep_sampling,
+    moss_discrete_flow_shift,
+    moss_logit_mean,
+    moss_logit_std,
+    moss_convrot_int8,
+    moss_convrot_int8_text_encoder,
+    moss_max_token_length,
+    moss_text_encoder_blocks_to_swap,
+    moss_cache_text_encoder_outputs,
+    moss_cache_text_encoder_outputs_to_disk,
+    moss_checkbox,
+    # Krea 2 parameters. The trainer is musubi-tuner, beside this repo.
+    krea2_vae,
+    krea2_text_encoder,
+    krea2_timestep_sampling,
+    krea2_discrete_flow_shift,
+    krea2_checkbox,
+    # Z-Image parameters
+    zimage_vae,
+    zimage_text_encoder,
+    zimage_timestep_sampling,
+    zimage_discrete_flow_shift,
+    zimage_checkbox,
 ):
     # Get list of function parameters and values
     parameters = list(locals().items())
@@ -1500,6 +1581,58 @@ def train_model(
         )
         return TRAIN_BUTTON_VISIBLE
 
+    if moss_checkbox and LoRA_type != "MOSS-Image":
+        log.error(
+            "LoRA type must be set to 'MOSS-Image' if the MOSS-Image checkbox is checked."
+        )
+        return TRAIN_BUTTON_VISIBLE
+
+    if LoRA_type == "MOSS-Image" and not moss_checkbox:
+        log.error(
+            "The MOSS-Image checkbox must be checked when LoRA type is set to 'MOSS-Image'."
+        )
+        return TRAIN_BUTTON_VISIBLE
+
+    if krea2_checkbox and LoRA_type != "Krea 2":
+        log.error(
+            "LoRA type must be set to 'Krea 2' if the Krea 2 checkbox is checked."
+        )
+        return TRAIN_BUTTON_VISIBLE
+
+    if LoRA_type == "Krea 2" and not krea2_checkbox:
+        log.error(
+            "The Krea 2 checkbox must be checked when LoRA type is set to 'Krea 2'."
+        )
+        return TRAIN_BUTTON_VISIBLE
+
+    if zimage_checkbox and LoRA_type != "Z-Image":
+        log.error(
+            "LoRA type must be set to 'Z-Image' if the Z-Image checkbox is checked."
+        )
+        return TRAIN_BUTTON_VISIBLE
+
+    if LoRA_type == "Z-Image" and not zimage_checkbox:
+        log.error(
+            "The Z-Image checkbox must be checked when LoRA type is set to 'Z-Image'."
+        )
+        return TRAIN_BUTTON_VISIBLE
+
+    if krea2_checkbox and not str(krea2_vae or "").strip():
+        log.error("Krea 2 training needs the Qwen-Image VAE path.")
+        return TRAIN_BUTTON_VISIBLE
+
+    if zimage_checkbox and not str(zimage_vae or "").strip():
+        log.error("Z-Image training needs the VAE path.")
+        return TRAIN_BUTTON_VISIBLE
+
+    if zimage_checkbox and not str(zimage_text_encoder or "").strip():
+        log.error("Z-Image training needs the Qwen3 text encoder path.")
+        return TRAIN_BUTTON_VISIBLE
+
+    if (krea2_checkbox or zimage_checkbox) and not str(dataset_config or "").strip():
+        log.error("Krea 2 and Z-Image read a musubi dataset TOML. Set Dataset config.")
+        return TRAIN_BUTTON_VISIBLE
+
     # Native LoHa/LoKr only support SDXL and Anima (see sd-scripts/docs/loha_lokr.md).
     if LoRA_type in KOHYA_LOHA_LOKR_TYPES:
         if not (sdxl or anima_checkbox):
@@ -1509,9 +1642,17 @@ def train_model(
                 "auto-detect those architectures)."
             )
             return TRAIN_BUTTON_VISIBLE
-        if flux1_checkbox or sd3_checkbox or hunyuan_image_checkbox or lumina_checkbox:
+        if (
+            flux1_checkbox
+            or sd3_checkbox
+            or hunyuan_image_checkbox
+            or lumina_checkbox
+            or moss_checkbox
+            or krea2_checkbox
+            or zimage_checkbox
+        ):
             log.error(
-                f"{LoRA_type} is not supported with Flux1, SD3, HunyuanImage-2.1, or Lumina."
+                f"{LoRA_type} is not supported with Flux1, SD3, HunyuanImage-2.1, Lumina, MOSS-Image, Krea 2, or Z-Image."
             )
             return TRAIN_BUTTON_VISIBLE
 
@@ -1788,6 +1929,20 @@ def train_model(
         run_cmd.append(rf"{scriptdir}/sd-scripts/anima_train_network.py")
     elif lumina_checkbox:
         run_cmd.append(rf"{scriptdir}/sd-scripts/lumina_train_network.py")
+    elif moss_checkbox:
+        run_cmd.append(rf"{scriptdir}/sd-scripts/moss_image_train_network.py")
+    elif krea2_checkbox or zimage_checkbox:
+        musubi_root = os.environ.get(
+            "MUSUBI_ROOT",
+            os.path.abspath(os.path.join(scriptdir, "..", "musubi-tuner")),
+        )
+        musubi_accelerate = os.path.join(musubi_root, "venv", "bin", "accelerate")
+        if os.path.isfile(musubi_accelerate):
+            run_cmd[0] = musubi_accelerate
+        script_name = (
+            "krea2_train_network.py" if krea2_checkbox else "zimage_train_network.py"
+        )
+        run_cmd.append(os.path.join(musubi_root, script_name))
     else:
         run_cmd.append(rf"{scriptdir}/sd-scripts/train_network.py")
 
@@ -1798,6 +1953,9 @@ def train_model(
         or hunyuan_image_checkbox
         or anima_checkbox
         or lumina_checkbox
+        or moss_checkbox
+        or krea2_checkbox
+        or zimage_checkbox
     )
     if train_inpainting:
         # Masks are generated randomly per training step from the source
@@ -1944,6 +2102,18 @@ def train_model(
         network_args = append_rank_module_dropout_network_args(
             network_args, rank_dropout, module_dropout
         )
+
+    if LoRA_type == "MOSS-Image":
+        network_module = "networks.lora_generic"
+        network_args = append_rank_module_dropout_network_args(
+            network_args, rank_dropout, module_dropout
+        )
+
+    if LoRA_type == "Krea 2":
+        network_module = "networks.lora_krea2"
+
+    if LoRA_type == "Z-Image":
+        network_module = "networks.lora_zimage"
 
     # Native sd-scripts LoHa/LoKr (not lycoris.kohya). Targets/excludes are
     # auto-detected from the loaded model; optional conv/factor args only.
@@ -2110,7 +2280,7 @@ def train_model(
         resolve_network_train_flags(
             text_encoder_lr_float,
             unet_lr_float,
-            force_unet_only=bool(hunyuan_image_checkbox),
+            force_unet_only=bool(hunyuan_image_checkbox or moss_checkbox),
         )
     )
     log.info(
@@ -2141,7 +2311,21 @@ def train_model(
         disable_mmap_load_safetensors_value = sd3_disable_mmap_load_safetensors
 
     vae_value = (
-        anima_vae if anima_checkbox else hunyuan_vae if hunyuan_image_checkbox else vae
+        krea2_vae
+        if krea2_checkbox
+        else (
+            zimage_vae
+            if zimage_checkbox
+            else (
+                moss_vae
+                if moss_checkbox
+                else (
+                    anima_vae
+                    if anima_checkbox
+                    else hunyuan_vae if hunyuan_image_checkbox else vae
+                )
+            )
+        )
     )
 
     config_toml_data = {
@@ -2163,6 +2347,7 @@ def train_model(
             or (hunyuan_image_checkbox and hunyuan_image_cache_text_encoder_outputs)
             or (anima_checkbox and anima_cache_text_encoder_outputs)
             or (lumina_checkbox and lumina_cache_text_encoder_outputs)
+            or (moss_checkbox and moss_cache_text_encoder_outputs)
             else None
         ),
         "cache_text_encoder_outputs_to_disk": (
@@ -2177,6 +2362,8 @@ def train_model(
             and anima_cache_text_encoder_outputs_to_disk
             or lumina_checkbox
             and lumina_cache_text_encoder_outputs_to_disk
+            or moss_checkbox
+            and moss_cache_text_encoder_outputs_to_disk
             else None
         ),
         "caption_dropout_every_n_epochs": int(caption_dropout_every_n_epochs),
@@ -2189,6 +2376,9 @@ def train_model(
             and not hunyuan_image_checkbox
             and not anima_checkbox
             and not lumina_checkbox
+            and not moss_checkbox
+            and not krea2_checkbox
+            and not zimage_checkbox
             else None
         ),
         "color_aug": color_aug,
@@ -2200,8 +2390,10 @@ def train_model(
         "enable_bucket": enable_bucket,
         "epoch": int(epoch),
         "flip_aug": flip_aug,
-        "fp8_base": fp8_base,
-        "fp8_base_unet": fp8_base_unet if flux1_checkbox else None,
+        "fp8_base": None if moss_checkbox else fp8_base,
+        "fp8_base_unet": (
+            None if moss_checkbox else fp8_base_unet if flux1_checkbox else None
+        ),
         "full_bf16": full_bf16,
         "full_fp16": full_fp16,
         "fused_backward_pass": sd3_fused_backward_pass if sd3_checkbox else None,
@@ -2247,6 +2439,9 @@ def train_model(
             and not hunyuan_image_checkbox
             and not anima_checkbox
             and not lumina_checkbox
+            and not moss_checkbox
+            and not krea2_checkbox
+            and not zimage_checkbox
             else None
         ),
         "max_train_epochs": (
@@ -2298,7 +2493,9 @@ def train_model(
         "output_dir": output_dir,
         "output_name": output_name,
         "persistent_data_loader_workers": int(persistent_data_loader_workers),
-        "pretrained_model_name_or_path": pretrained_model_name_or_path,
+        "pretrained_model_name_or_path": (
+            None if krea2_checkbox or zimage_checkbox else pretrained_model_name_or_path
+        ),
         "prior_loss_weight": prior_loss_weight,
         "random_crop": random_crop,
         "reg_data_dir": reg_data_dir,
@@ -2332,7 +2529,12 @@ def train_model(
         "save_state_to_huggingface": save_state_to_huggingface,
         "scale_v_pred_loss_like_noise_pred": scale_v_pred_loss_like_noise_pred,
         "scale_weight_norms": scale_weight_norms,
-        "sdpa": True if xformers == "sdpa" else None,
+        "sdpa": (
+            True
+            if xformers == "sdpa"
+            or ((krea2_checkbox or zimage_checkbox) and xformers != "xformers")
+            else None
+        ),
         "seed": int(seed) if int(seed) != 0 else None,
         "shuffle_caption": shuffle_caption,
         "skip_cache_check": skip_cache_check,
@@ -2365,8 +2567,16 @@ def train_model(
         "enable_scaled_pos_embed": (
             sd3_enable_scaled_pos_embed if sd3_checkbox else None
         ),
-        "logit_mean": logit_mean if sd3_checkbox else None,
-        "logit_std": logit_std if sd3_checkbox else None,
+        "logit_mean": (
+            float(moss_logit_mean)
+            if moss_checkbox
+            else logit_mean if sd3_checkbox else None
+        ),
+        "logit_std": (
+            float(moss_logit_std)
+            if moss_checkbox
+            else logit_std if sd3_checkbox else None
+        ),
         "mode_scale": mode_scale if sd3_checkbox else None,
         "pos_emb_random_crop_rate": pos_emb_random_crop_rate if sd3_checkbox else None,
         "save_clip": save_clip if sd3_checkbox else None,
@@ -2378,7 +2588,11 @@ def train_model(
         "text_encoder_batch_size": (
             sd3_text_encoder_batch_size if sd3_checkbox else None
         ),
-        "weighting_scheme": weighting_scheme if sd3_checkbox else None,
+        "weighting_scheme": (
+            "none"
+            if krea2_checkbox or zimage_checkbox
+            else weighting_scheme if sd3_checkbox else None
+        ),
         # Flux.1 specific parameters
         # "cache_text_encoder_outputs": see previous assignment above for code
         # "cache_text_encoder_outputs_to_disk": see previous assignment above for code
@@ -2407,6 +2621,8 @@ def train_model(
             or hunyuan_image_checkbox
             or anima_checkbox
             or lumina_checkbox
+            or krea2_checkbox
+            or zimage_checkbox
             else None
         ),
         "single_blocks_to_swap": single_blocks_to_swap if flux1_checkbox else None,
@@ -2424,18 +2640,49 @@ def train_model(
             else None
         ),
         # HunyuanImage-2.1 specific parameters
-        "text_encoder": hunyuan_text_encoder if hunyuan_image_checkbox else None,
+        "text_encoder": (
+            krea2_text_encoder
+            if krea2_checkbox and krea2_text_encoder
+            else (
+                zimage_text_encoder
+                if zimage_checkbox
+                else (
+                    moss_text_encoder
+                    if moss_checkbox
+                    else hunyuan_text_encoder if hunyuan_image_checkbox else None
+                )
+            )
+        ),
+        "dit": (
+            pretrained_model_name_or_path if krea2_checkbox or zimage_checkbox else None
+        ),
         "byt5": hunyuan_byt5 if hunyuan_image_checkbox else None,
         "discrete_flow_shift": (
-            float(lumina_discrete_flow_shift)
-            if lumina_checkbox
+            float(krea2_discrete_flow_shift)
+            if krea2_checkbox
             else (
-                float(anima_discrete_flow_shift)
-                if anima_checkbox
+                float(zimage_discrete_flow_shift)
+                if zimage_checkbox
                 else (
-                    float(hunyuan_discrete_flow_shift)
-                    if hunyuan_image_checkbox
-                    else float(discrete_flow_shift) if flux1_checkbox else None
+                    float(moss_discrete_flow_shift)
+                    if moss_checkbox
+                    else (
+                        float(lumina_discrete_flow_shift)
+                        if lumina_checkbox
+                        else (
+                            float(anima_discrete_flow_shift)
+                            if anima_checkbox
+                            else (
+                                float(hunyuan_discrete_flow_shift)
+                                if hunyuan_image_checkbox
+                                else (
+                                    float(discrete_flow_shift)
+                                    if flux1_checkbox
+                                    else None
+                                )
+                            )
+                        )
+                    )
                 )
             )
         ),
@@ -2449,15 +2696,27 @@ def train_model(
             )
         ),
         "timestep_sampling": (
-            lumina_timestep_sampling
-            if lumina_checkbox
+            krea2_timestep_sampling
+            if krea2_checkbox
             else (
-                anima_timestep_sampling
-                if anima_checkbox
+                zimage_timestep_sampling
+                if zimage_checkbox
                 else (
-                    hunyuan_timestep_sampling
-                    if hunyuan_image_checkbox
-                    else timestep_sampling if flux1_checkbox else None
+                    moss_timestep_sampling
+                    if moss_checkbox
+                    else (
+                        lumina_timestep_sampling
+                        if lumina_checkbox
+                        else (
+                            anima_timestep_sampling
+                            if anima_checkbox
+                            else (
+                                hunyuan_timestep_sampling
+                                if hunyuan_image_checkbox
+                                else timestep_sampling if flux1_checkbox else None
+                            )
+                        )
+                    )
                 )
             )
         ),
@@ -2506,6 +2765,20 @@ def train_model(
         ),
         "use_flash_attn": lumina_use_flash_attn if lumina_checkbox else None,
         "use_sage_attn": lumina_use_sage_attn if lumina_checkbox else None,
+        "convrot_int8": moss_convrot_int8 if moss_checkbox else None,
+        "convrot_int8_text_encoder": (
+            moss_convrot_int8_text_encoder if moss_checkbox else None
+        ),
+        "moss_max_token_length": (
+            int(moss_max_token_length)
+            if moss_checkbox and moss_max_token_length
+            else None
+        ),
+        "text_encoder_blocks_to_swap": (
+            int(moss_text_encoder_blocks_to_swap)
+            if moss_checkbox and moss_text_encoder_blocks_to_swap
+            else None
+        ),
         # Anima specific parameters
         "qwen3": anima_qwen3 if anima_checkbox else None,
         "llm_adapter_path": (
@@ -2574,6 +2847,13 @@ def train_model(
     if is_chroma:
         config_toml_data["apply_t5_attn_mask"] = True
         config_toml_data["guidance_scale"] = float(guidance_scale)
+
+    if krea2_checkbox or zimage_checkbox:
+        block_cap = 26 if krea2_checkbox else 28
+        if config_toml_data.get("blocks_to_swap", 0) > block_cap:
+            config_toml_data["blocks_to_swap"] = block_cap
+        if config_toml_data.get("fp8_base"):
+            config_toml_data["fp8_scaled"] = True
 
     # Sort the dictionary by keys
     config_toml_data = dict(sorted(config_toml_data.items()))
@@ -2729,6 +3009,9 @@ def lora_tab(
                             "Kohya LoKr",
                             "LoRA-FA",
                             "Lumina",
+                            "MOSS-Image",
+                            "Krea 2",
+                            "Z-Image",
                             "LyCORIS/iA3",
                             "LyCORIS/BOFT",
                             "LyCORIS/Diag-OFT",
@@ -3060,6 +3343,9 @@ def lora_tab(
                                     "Flux1",
                                     "Flux1 OFT",
                                     "HunyuanImage-2.1",
+                                    "MOSS-Image",
+                                    "Krea 2",
+                                    "Z-Image",
                                     "Kohya DyLoRA",
                                     "Kohya LoCon",
                                     "Kohya LoHa",
@@ -3488,6 +3774,22 @@ def lora_tab(
                 headless=headless,
                 config=config,
                 lumina_checkbox=source_model.lumina_checkbox,
+            )
+
+            moss_image_training = mossImageTraining(
+                headless=headless,
+                config=config,
+                moss_checkbox=source_model.moss_checkbox,
+            )
+            krea2_training = krea2Training(
+                headless=headless,
+                config=config,
+                krea2_checkbox=source_model.krea2_checkbox,
+            )
+            zimage_training = zImageTraining(
+                headless=headless,
+                config=config,
+                zimage_checkbox=source_model.zimage_checkbox,
             )
 
             with gr.Accordion(
@@ -3971,6 +4273,41 @@ def lora_tab(
             ("lumina_use_flash_attn", lumina_training.use_flash_attn),
             ("lumina_use_sage_attn", lumina_training.use_sage_attn),
             ("lumina_checkbox", source_model.lumina_checkbox),
+            ("moss_text_encoder", moss_image_training.text_encoder),
+            ("moss_vae", moss_image_training.vae),
+            ("moss_timestep_sampling", moss_image_training.timestep_sampling),
+            ("moss_discrete_flow_shift", moss_image_training.discrete_flow_shift),
+            ("moss_logit_mean", moss_image_training.logit_mean),
+            ("moss_logit_std", moss_image_training.logit_std),
+            ("moss_convrot_int8", moss_image_training.convrot_int8),
+            (
+                "moss_convrot_int8_text_encoder",
+                moss_image_training.convrot_int8_text_encoder,
+            ),
+            ("moss_max_token_length", moss_image_training.max_token_length),
+            (
+                "moss_text_encoder_blocks_to_swap",
+                moss_image_training.text_encoder_blocks_to_swap,
+            ),
+            (
+                "moss_cache_text_encoder_outputs",
+                moss_image_training.cache_text_encoder_outputs,
+            ),
+            (
+                "moss_cache_text_encoder_outputs_to_disk",
+                moss_image_training.cache_text_encoder_outputs_to_disk,
+            ),
+            ("moss_checkbox", source_model.moss_checkbox),
+            ("krea2_vae", krea2_training.vae),
+            ("krea2_text_encoder", krea2_training.text_encoder),
+            ("krea2_timestep_sampling", krea2_training.timestep_sampling),
+            ("krea2_discrete_flow_shift", krea2_training.discrete_flow_shift),
+            ("krea2_checkbox", source_model.krea2_checkbox),
+            ("zimage_vae", zimage_training.vae),
+            ("zimage_text_encoder", zimage_training.text_encoder),
+            ("zimage_timestep_sampling", zimage_training.timestep_sampling),
+            ("zimage_discrete_flow_shift", zimage_training.discrete_flow_shift),
+            ("zimage_checkbox", source_model.zimage_checkbox),
         ]
         settings_list = [comp for _, comp in FIELD_REGISTRY]
 

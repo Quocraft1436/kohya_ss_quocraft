@@ -142,6 +142,144 @@
       "training_section": "sdxl_arguments",
       "output_prefix": "sdxl_",
       "fsdp_transformer_cls": "BasicTransformerBlock"
+    },
+    "moss": {
+      "display_name": "MOSS-Image",
+      "script_root": "sd-scripts",
+      "network_modules": [
+        "networks.lora_generic"
+      ],
+      "scripts": {
+        "train_network": "moss_image_train_network.py"
+      },
+      "global_paths": {
+        "moss_dit": {
+          "label": "MOSS-Image DiT",
+          "placeholder": "/path/to/moss_image_dit.safetensors",
+          "cli_flag": "pretrained_model_name_or_path"
+        },
+        "moss_text_encoder": {
+          "label": "Qwen3.5-9B text encoder",
+          "placeholder": "First shard, or a ComfyUI ConvRot INT8 file",
+          "cli_flag": "text_encoder"
+        },
+        "moss_vae": {
+          "label": "FLUX.2 VAE",
+          "placeholder": "/path/to/flux2-vae.safetensors",
+          "cli_flag": "vae"
+        }
+      },
+      "gen_params": {
+        "discrete_flow_shift": {
+          "label": "Discrete Flow Shift",
+          "type": "number",
+          "default": 1.0,
+          "step": 0.1,
+          "cli_flag": "discrete_flow_shift"
+        }
+      },
+      "training_section": "moss_arguments",
+      "output_prefix": "moss_",
+      "max_blocks_to_swap": 40,
+      "max_text_encoder_blocks_to_swap": 32,
+      "timestep_methods": [
+        "truncated_logit_normal",
+        "sigmoid",
+        "shift",
+        "sigma",
+        "uniform",
+        "flux_shift"
+      ],
+      "default_training": {
+        "timestep_sampling": "truncated_logit_normal",
+        "discrete_flow_shift": 1.0,
+        "logit_mean": -1.09,
+        "logit_std": 0.95
+      }
+    },
+    "krea2": {
+      "display_name": "Krea 2",
+      "script_root": "musubi",
+      "network_modules": ["networks.lora_krea2"],
+      "scripts": {"train_network": "krea2_train_network.py"},
+      "keep_keys": ["flash_attn"],
+      "global_paths": {
+        "krea2_dit": {
+          "label": "Krea 2 RAW DiT",
+          "placeholder": "/path/to/krea2-raw.safetensors",
+          "cli_flag": "dit"
+        },
+        "krea2_vae": {
+          "label": "Qwen-Image VAE",
+          "placeholder": "/path/to/qwen_image_vae.safetensors",
+          "cli_flag": "vae"
+        },
+        "krea2_text_encoder": {
+          "label": "Qwen3-VL-4B (samples only)",
+          "placeholder": "/path/to/qwen3vl_4b.safetensors",
+          "cli_flag": "text_encoder"
+        }
+      },
+      "gen_params": {
+        "discrete_flow_shift": {
+          "label": "Discrete Flow Shift",
+          "type": "number",
+          "default": 2.5,
+          "step": 0.1,
+          "cli_flag": "discrete_flow_shift"
+        }
+      },
+      "training_section": "krea2_arguments",
+      "output_prefix": "krea2_",
+      "max_blocks_to_swap": 26,
+      "timestep_methods": ["krea2_shift", "shift", "flux_shift", "sigmoid", "sigma"],
+      "default_training": {
+        "timestep_sampling": "krea2_shift",
+        "discrete_flow_shift": 2.5,
+        "weighting_scheme": "none"
+      }
+    },
+    "zimage": {
+      "display_name": "Z-Image",
+      "script_root": "musubi",
+      "network_modules": ["networks.lora_zimage"],
+      "scripts": {"train_network": "zimage_train_network.py"},
+      "keep_keys": ["flash_attn"],
+      "global_paths": {
+        "zimage_dit": {
+          "label": "Z-Image DiT",
+          "placeholder": "/path/to/zimage-dit.safetensors",
+          "cli_flag": "dit"
+        },
+        "zimage_vae": {
+          "label": "Z-Image VAE",
+          "placeholder": "/path/to/zimage-vae.safetensors",
+          "cli_flag": "vae"
+        },
+        "zimage_text_encoder": {
+          "label": "Qwen3 text encoder",
+          "placeholder": "/path/to/qwen3.safetensors",
+          "cli_flag": "text_encoder"
+        }
+      },
+      "gen_params": {
+        "discrete_flow_shift": {
+          "label": "Discrete Flow Shift",
+          "type": "number",
+          "default": 2.0,
+          "step": 0.1,
+          "cli_flag": "discrete_flow_shift"
+        }
+      },
+      "training_section": "zimage_arguments",
+      "output_prefix": "zimage_",
+      "max_blocks_to_swap": 28,
+      "timestep_methods": ["shift", "sigmoid", "sigma", "uniform", "flux_shift"],
+      "default_training": {
+        "timestep_sampling": "shift",
+        "discrete_flow_shift": 2.0,
+        "weighting_scheme": "none"
+      }
     }
   },
   "default_architecture": "anima"

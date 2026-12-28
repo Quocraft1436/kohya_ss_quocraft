@@ -312,6 +312,27 @@ class SourceModel:
                                 min_width=60,
                                 interactive=True,
                             )
+                            self.moss_checkbox = gr.Checkbox(
+                                label="MOSS-Image",
+                                value=False,
+                                visible=False,
+                                min_width=60,
+                                interactive=True,
+                            )
+                            self.krea2_checkbox = gr.Checkbox(
+                                label="Krea 2",
+                                value=False,
+                                visible=False,
+                                min_width=60,
+                                interactive=True,
+                            )
+                            self.zimage_checkbox = gr.Checkbox(
+                                label="Z-Image",
+                                value=False,
+                                visible=False,
+                                min_width=60,
+                                interactive=True,
+                            )
 
                             def toggle_checkboxes(
                                 v2,
@@ -322,6 +343,9 @@ class SourceModel:
                                 hunyuan_image_checkbox,
                                 anima_checkbox,
                                 lumina_checkbox,
+                                moss_checkbox,
+                                krea2_checkbox,
+                                zimage_checkbox,
                             ):
                                 # Check if all checkboxes are unchecked
                                 if (
@@ -332,6 +356,9 @@ class SourceModel:
                                     and not hunyuan_image_checkbox
                                     and not anima_checkbox
                                     and not lumina_checkbox
+                                    and not moss_checkbox
+                                    and not krea2_checkbox
+                                    and not zimage_checkbox
                                 ):
                                     # If all unchecked, return new interactive checkboxes
                                     return (
@@ -349,6 +376,11 @@ class SourceModel:
                                         gr.Checkbox(
                                             interactive=True
                                         ),  # lumina_checkbox
+                                        gr.Checkbox(interactive=True),  # moss_checkbox
+                                        gr.Checkbox(interactive=True),  # krea2_checkbox
+                                        gr.Checkbox(
+                                            interactive=True
+                                        ),  # zimage_checkbox
                                     )
                                 else:
                                     # If any checkbox is checked, return checkboxes with current interactive state
@@ -375,6 +407,15 @@ class SourceModel:
                                         gr.Checkbox(
                                             interactive=lumina_checkbox
                                         ),  # lumina_checkbox
+                                        gr.Checkbox(
+                                            interactive=moss_checkbox
+                                        ),  # moss_checkbox
+                                        gr.Checkbox(
+                                            interactive=krea2_checkbox
+                                        ),  # krea2_checkbox
+                                        gr.Checkbox(
+                                            interactive=zimage_checkbox
+                                        ),  # zimage_checkbox
                                     )
 
                             checkbox_inputs = [
@@ -386,6 +427,9 @@ class SourceModel:
                                 self.hunyuan_image_checkbox,
                                 self.anima_checkbox,
                                 self.lumina_checkbox,
+                                self.moss_checkbox,
+                                self.krea2_checkbox,
+                                self.zimage_checkbox,
                             ]
 
                             self.v2.change(
@@ -436,6 +480,24 @@ class SourceModel:
                                 outputs=checkbox_inputs,
                                 show_progress=False,
                             )
+                            self.moss_checkbox.change(
+                                fn=toggle_checkboxes,
+                                inputs=checkbox_inputs,
+                                outputs=checkbox_inputs,
+                                show_progress=False,
+                            )
+                            self.krea2_checkbox.change(
+                                fn=toggle_checkboxes,
+                                inputs=checkbox_inputs,
+                                outputs=checkbox_inputs,
+                                show_progress=False,
+                            )
+                            self.zimage_checkbox.change(
+                                fn=toggle_checkboxes,
+                                inputs=checkbox_inputs,
+                                outputs=checkbox_inputs,
+                                show_progress=False,
+                            )
                     with gr.Column():
                         gr.Group(visible=False)
 
@@ -476,6 +538,9 @@ class SourceModel:
                         self.hunyuan_image_checkbox,
                         self.anima_checkbox,
                         self.lumina_checkbox,
+                        self.moss_checkbox,
+                        self.krea2_checkbox,
+                        self.zimage_checkbox,
                     ],
                     show_progress=False,
                 )
